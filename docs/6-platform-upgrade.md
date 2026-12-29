@@ -307,7 +307,7 @@ container('buildkit') {
 }
 ```
 
-The agent Pod of build #30 is created, runs, and is deleted:
+An agent Pod is created for the build, runs, and is deleted when the build ends:
 
 ![Agent Pod lifecycle](../images/6-jenkins-agent-pod.png)
 
