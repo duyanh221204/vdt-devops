@@ -92,7 +92,7 @@ async def metrics(request: Request):
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 ```
 
-The endpoint at http://192.168.192.136:30000/metrics (classic text format) exposes the custom metrics together with the default Python and process metrics:
+The endpoint at http://192.168.192.136:30000/metrics (`https://api.vdt2026.com/metrics` since [step 6](6-platform-upgrade.md#64-ingress-for-every-service); classic text format) exposes the custom metrics together with the default Python and process metrics:
 
 ![Backend /metrics](../images/5-backend-metrics.png)
 

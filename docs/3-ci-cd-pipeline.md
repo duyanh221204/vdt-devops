@@ -71,6 +71,8 @@ ngrok http 192.168.192.136:32000
 
 The `Forwarding` URL (`https://<subdomain>.ngrok-free.dev`) is the public address of Jenkins. On the free plan this URL can change when ngrok restarts. If it changes, update the webhooks.
 
+> **Changed in step 6:** ngrok forwards to `https://jenkins.vdt2026.com` ([6.4](6-platform-upgrade.md#64-ingress-for-every-service)).
+
 ## 3.3 GitHub webhooks
 
 Add a webhook on **each source repo** (`vdt-backend` and `vdt-frontend`) under *Settings → Webhooks → Add webhook*:
@@ -139,8 +141,8 @@ Both jobs on the Jenkins dashboard:
 
 The pipeline is defined in each source repo:
 
-- [app/src/backend/Jenkinsfile](https://github.com/duyanh221204/vdt-backend/blob/main/Jenkinsfile)
-- [app/src/frontend/Jenkinsfile](https://github.com/duyanh221204/vdt-frontend/blob/main/Jenkinsfile)
+- [app/src/backend/Jenkinsfile](https://github.com/duyanh221204/vdt-backend/blob/v1.5.0/Jenkinsfile)
+- [app/src/frontend/Jenkinsfile](https://github.com/duyanh221204/vdt-frontend/blob/v1.2.0/Jenkinsfile)
 
 The two files are identical except for `DOCKER_IMAGE` and `CONFIG_REPO_URL`.
 
@@ -153,6 +155,18 @@ The two files are identical except for `DOCKER_IMAGE` and `CONFIG_REPO_URL`.
 | Post | Clean the workspace |
 
 The tag check makes every release reach the cluster as a new, higher version. A re-pushed or older tag fails early, before anything is built.
+
+The build stage calls the Docker CLI from [step 2.5](2-argocd-and-jenkins.md#25-let-jenkins-build-docker-images) (`DOCKER_PATH = '/var/jenkins_home/docker'`):
+
+```groovy
+sh """
+echo "\$DOCKER_PASSWORD" | ${DOCKER_PATH} login -u "\$DOCKER_USERNAME" --password-stdin
+${DOCKER_PATH} build -t ${DOCKER_IMAGE}:${env.IMAGE_TAG} .
+${DOCKER_PATH} push ${DOCKER_IMAGE}:${env.IMAGE_TAG}
+"""
+```
+
+> **Changed in step 6:** the pipeline runs in an agent Pod, and the build stage uses BuildKit ([6.6](6-platform-upgrade.md#66-buildkit-on-jenkins-kubernetes-agents)).
 
 ## 3.6 Releasing a new version
 

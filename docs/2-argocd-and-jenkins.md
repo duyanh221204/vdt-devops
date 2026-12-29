@@ -48,6 +48,8 @@ sudo systemctl restart docker
 
 > **Security note:** access to `docker.sock` is root-equivalent on the worker. This is acceptable for a lab cluster. A production setup would build images with a rootless builder instead, such as Kaniko or BuildKit.
 
+> **Changed in step 6:** Docker was removed from the worker, and images are built by rootless BuildKit ([6.6](6-platform-upgrade.md#66-buildkit-on-jenkins-kubernetes-agents), [6.8](6-platform-upgrade.md#68-cleanup)).
+
 ## 2.2 ArgoCD
 
 **GitOps** treats Git as the single source of truth: the desired state of the cluster is declared in Git. An agent *inside* the cluster pulls that state and keeps reconciling the cluster against it. **ArgoCD** is that agent.
@@ -61,7 +63,23 @@ kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/st
 
 ### Expose the UI with a NodePort
 
-[ci-cd/argocd/argoCD.yaml](../ci-cd/argocd/argoCD.yaml) redefines the `argocd-server` Service as `NodePort`, with fixed ports **32001** (HTTP) and **32002** (HTTPS). Apply it:
+[ci-cd/argocd/argoCD.yaml](https://github.com/duyanh221204/vdt-devops/blob/initial-setup/ci-cd/argocd/argoCD.yaml) redefines the `argocd-server` Service as `NodePort`, with fixed ports **32001** (HTTP) and **32002** (HTTPS):
+
+```yaml
+spec:
+  type: NodePort
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+      nodePort: 32001
+    - name: https
+      port: 443
+      targetPort: 8080
+      nodePort: 32002
+```
+
+Apply it:
 
 ```bash
 kubectl apply -f ci-cd/argocd/argoCD.yaml
@@ -69,6 +87,8 @@ kubectl get services -n argocd
 ```
 
 ![argocd-server as NodePort](../images/2-argocd-service-nodeport.png)
+
+> **Changed in step 6:** the Service is `ClusterIP`, and ArgoCD is reached at `https://argocd.vdt2026.com` through Traefik ([6.4](6-platform-upgrade.md#64-ingress-for-every-service)).
 
 ### Log in
 
@@ -102,7 +122,7 @@ docker build -t nguyenduyanh221204/vdt-frontend:v1.0.0 .
 docker push nguyenduyanh221204/vdt-frontend:v1.0.0
 ```
 
-Dockerfiles: [backend](https://github.com/duyanh221204/vdt-backend/blob/main/Dockerfile) (multi-stage, `uvicorn` on port 8000) and [frontend](https://github.com/duyanh221204/vdt-frontend/blob/main/Dockerfile) (Vite build, served by nginx with [nginx.conf](https://github.com/duyanh221204/vdt-frontend/blob/main/nginx.conf)).
+Dockerfiles: [backend](https://github.com/duyanh221204/vdt-backend/blob/main/Dockerfile) (multi-stage, `uvicorn` on port 8000) and [frontend](https://github.com/duyanh221204/vdt-frontend/blob/main/Dockerfile) (Vite build, served by nginx with [nginx.conf](https://github.com/duyanh221204/vdt-frontend/blob/v1.2.0/nginx.conf)).
 
 ### Helm config repos
 
@@ -110,12 +130,25 @@ Each app has a separate **config repo** that holds its Helm chart. ArgoCD watche
 
 | Chart | Resources | Main settings |
 |-------|-----------|---------------|
-| [vdt-backend-config](https://github.com/duyanh221204/vdt-backend-config) | backend Deployment and NodePort Service; PostgreSQL Deployment and ClusterIP Service; PV/PVC (hostPath `/data/postgres_home`); ConfigMap with [db.sql](https://github.com/duyanh221204/vdt-backend-config/blob/main/db.sql) mounted into `/docker-entrypoint-initdb.d/`; ServiceMonitor (added in [step 4](4-cloud-observability-setup.md)) | [values.yaml](https://github.com/duyanh221204/vdt-backend-config/blob/main/values.yaml) |
-| [vdt-frontend-config](https://github.com/duyanh221204/vdt-frontend-config) | frontend Deployment and NodePort Service | [values.yaml](https://github.com/duyanh221204/vdt-frontend-config/blob/main/values.yaml) |
+| [vdt-backend-config](https://github.com/duyanh221204/vdt-backend-config) | backend Deployment and NodePort Service; PostgreSQL Deployment and ClusterIP Service; PV/PVC (hostPath `/data/postgres_home`); ConfigMap with [db.sql](https://github.com/duyanh221204/vdt-backend-config/blob/main/db.sql) mounted into `/docker-entrypoint-initdb.d/`; ServiceMonitor (added in [step 4](4-cloud-observability-setup.md)) | [values.yaml](https://github.com/duyanh221204/vdt-backend-config/blob/9041ade/values.yaml) |
+| [vdt-frontend-config](https://github.com/duyanh221204/vdt-frontend-config) | frontend Deployment and NodePort Service | [values.yaml](https://github.com/duyanh221204/vdt-frontend-config/blob/68dc55e/values.yaml) |
 
-The backend reaches the database through the `vdt-database-svc` Service. The DB credentials, JWT settings and OTLP endpoint are passed as environment variables from `values.yaml`.
+The backend reaches the database through the `vdt-database-svc` Service. The DB credentials, JWT settings and OTLP endpoint are passed as environment variables from `values.yaml`. Excerpt of the backend `values.yaml`:
+
+```yaml
+database:
+  password: duyanh221204
+backend:
+  auth:
+    secretKey: fd6bf8bfbc5b1f608d1dc7c25e1f6b92ca2490844bd3da5622177024d5f2728e
+  service:
+    type: NodePort
+    nodePort: 30000
+```
 
 > **Note:** `database.password` and `backend.auth.secretKey` are stored in plain text in `values.yaml`. This is acceptable for a lab. A real setup would keep them in a Kubernetes Secret managed outside Git, for example with Sealed Secrets or External Secrets.
+
+> **Changed in step 6:** both values moved into a SealedSecret, and both Services became `ClusterIP` ([6.5](6-platform-upgrade.md#65-sealed-secrets), [6.8](6-platform-upgrade.md#68-cleanup)).
 
 The image version lives in one field, `image.tag`. It always holds a `vX.Y.Z` version, and from step 3 on it is updated by the CI pipeline with the release's **Git tag**, because the Git tag is used as the image tag.
 
@@ -151,6 +184,8 @@ The Vue app calls the API with a **relative** base URL (`VITE_BASE_API_URL=/api`
 
 ![API requests go through nginx](../images/2-frontend-api-proxy.png)
 
+> **Changed in step 6:** the frontend and backend are reached at `https://vdt2026.com` and `https://api.vdt2026.com`. Traefik routes `/api` straight to the backend, and the `location /api/` block was removed from `nginx.conf` ([6.4](6-platform-upgrade.md#64-ingress-for-every-service)).
+
 Backend Swagger UI at http://192.168.192.136:30000/docs:
 
 ![Swagger UI](../images/2-backend-swagger.png)
@@ -172,11 +207,33 @@ kubectl create namespace jenkins
 kubectl apply -f ci-cd/jenkins/jenkins-pvc.yaml
 ```
 
-[ci-cd/jenkins/jenkins.yaml](../ci-cd/jenkins/jenkins.yaml) defines:
+[ci-cd/jenkins/jenkins.yaml](https://github.com/duyanh221204/vdt-devops/blob/initial-setup/ci-cd/jenkins/jenkins.yaml) defines:
 
 - **Deployment** `jenkins/jenkins:lts`, with `JAVA_OPTS="-Xms256m -Xmx512m"`. This caps the JVM heap at 512 MB so Jenkins cannot use up the worker's RAM.
 - Mounts `jenkins-pvc` on `/var/jenkins_home`, and the worker's `/var/run/docker.sock` on the same path (used in [2.5](#25-let-jenkins-build-docker-images)).
 - **Service** `NodePort` **32000**.
+
+```yaml
+          volumeMounts:
+            - name: jenkins-data
+              mountPath: /var/jenkins_home
+            - name: docker-sock
+              mountPath: /var/run/docker.sock
+      volumes:
+        - name: jenkins-data
+          persistentVolumeClaim:
+            claimName: jenkins-pvc
+        - name: docker-sock
+          hostPath:
+            path: /var/run/docker.sock
+---
+spec:
+  type: NodePort
+  ports:
+    - port: 8080
+      targetPort: 8080
+      nodePort: 32000
+```
 
 ```bash
 kubectl apply -f ci-cd/jenkins/jenkins.yaml
@@ -184,6 +241,8 @@ kubectl get services -n jenkins
 ```
 
 ![Jenkins service](../images/2-jenkins-service-nodeport.png)
+
+> **Changed in step 6:** no `docker.sock` mount, a `ClusterIP` Service, the ServiceAccount `jenkins` and `strategy: Recreate`. Jenkins is reached at `https://jenkins.vdt2026.com` ([6.4](6-platform-upgrade.md#64-ingress-for-every-service), [6.6](6-platform-upgrade.md#66-buildkit-on-jenkins-kubernetes-agents), [6.8](6-platform-upgrade.md#68-cleanup)).
 
 ### Initial setup
 
@@ -216,6 +275,8 @@ The dashboard is empty until the pipeline jobs are created in [step 3](3-ci-cd-p
 ![Jenkins dashboard](../images/2-jenkins-dashboard.png)
 
 ## 2.5 Let Jenkins build Docker images
+
+> **Replaced in step 6:** builds run in an agent Pod with rootless BuildKit, and this CLI was deleted ([6.6](6-platform-upgrade.md#66-buildkit-on-jenkins-kubernetes-agents), [6.8](6-platform-upgrade.md#68-cleanup)).
 
 The `docker.sock` mount only gives Jenkins a channel to the worker's Docker Engine. Jenkins still needs the `docker` **CLI**. The static binary is downloaded into `/var/jenkins_home`. Because that folder is on the PVC, the binary survives restarts, and the pipelines call it through `DOCKER_PATH = '/var/jenkins_home/docker'`.
 

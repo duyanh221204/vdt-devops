@@ -76,18 +76,18 @@ spec:
 
 | Application | Chart (version) | Values | Purpose |
 |-------------|-----------------|--------|---------|
-| [prometheus-stack](https://github.com/duyanh221204/vdt-cloud-observability/blob/main/applications/prometheus-stack-app.yaml) | `kube-prometheus-stack` (58.2.2) | [prometheus-stack-values.yaml](https://github.com/duyanh221204/vdt-cloud-observability/blob/main/values/prometheus-stack-values.yaml) | Prometheus Operator, Prometheus, Alertmanager, Grafana, node-exporter, kube-state-metrics |
+| [prometheus-stack](https://github.com/duyanh221204/vdt-cloud-observability/blob/1241964/applications/prometheus-stack-app.yaml) | `kube-prometheus-stack` (58.2.2) | [prometheus-stack-values.yaml](https://github.com/duyanh221204/vdt-cloud-observability/blob/1241964/values/prometheus-stack-values.yaml) | Prometheus Operator, Prometheus, Alertmanager, Grafana, node-exporter, kube-state-metrics |
 | [loki](https://github.com/duyanh221204/vdt-cloud-observability/blob/main/applications/loki-app.yaml) | `loki` (6.55.0) | [loki-values.yaml](https://github.com/duyanh221204/vdt-cloud-observability/blob/main/values/loki-values.yaml) | Log store |
 | [promtail](https://github.com/duyanh221204/vdt-cloud-observability/blob/main/applications/promtail-app.yaml) | `promtail` (6.15.5) | [promtail-values.yaml](https://github.com/duyanh221204/vdt-cloud-observability/blob/main/values/promtail-values.yaml) | Log collector (DaemonSet) |
 | [tempo](https://github.com/duyanh221204/vdt-cloud-observability/blob/main/applications/tempo-app.yaml) | `tempo` (1.24.4) | [tempo-values.yaml](https://github.com/duyanh221204/vdt-cloud-observability/blob/main/values/tempo-values.yaml) | Trace store, OTLP receiver |
 
-The [prometheus-stack](https://github.com/duyanh221204/vdt-cloud-observability/blob/main/applications/prometheus-stack-app.yaml) app also sets `ServerSideApply=true`, because the Prometheus Operator CRDs are too large for a client-side apply.
+The [prometheus-stack](https://github.com/duyanh221204/vdt-cloud-observability/blob/1241964/applications/prometheus-stack-app.yaml) app also sets `ServerSideApply=true`, because the Prometheus Operator CRDs are too large for a client-side apply.
 
 ## 4.2 Values: sized for a small worker
 
 The worker has 5 GB of RAM and also runs the apps, ArgoCD and Jenkins. All values files therefore set small `requests` and `limits` and keep components to a minimum:
 
-- **Prometheus** ([values](https://github.com/duyanh221204/vdt-cloud-observability/blob/main/values/prometheus-stack-values.yaml)):
+- **Prometheus** ([values](https://github.com/duyanh221204/vdt-cloud-observability/blob/1241964/values/prometheus-stack-values.yaml)):
   - `retention: 2d`, `scrapeInterval: 30s`
   - NodePort **32200**
   - `serviceMonitorSelectorNilUsesHelmValues: false` and `serviceMonitorNamespaceSelectorNilUsesHelmValues: false`, so Prometheus picks up ServiceMonitors from **any** namespace and with any labels, not only those of its own Helm release
@@ -111,6 +111,9 @@ The worker has 5 GB of RAM and also runs the apps, ArgoCD and Jenkins. All value
   - NodePort **32100**, admin password `admin`
   - Tempo and Loki added as extra datasources with fixed UIDs (`tempo`, `loki`), so the correlation links can refer to each other. The Prometheus datasource is created by the chart itself.
   - The datasource YAML is explained in [step 5](5-metrics-logs-traces.md).
+
+  > **Changed in step 6:** Grafana and Prometheus are `ClusterIP` Services reached at `https://grafana.vdt2026.com` and `https://prometheus.vdt2026.com`, and the Grafana admin password comes from a SealedSecret ([6.4](6-platform-upgrade.md#64-ingress-for-every-service), [6.5](6-platform-upgrade.md#65-sealed-secrets)).
+
 - **Loki** ([values](https://github.com/duyanh221204/vdt-cloud-observability/blob/main/values/loki-values.yaml)):
   - `deploymentMode: SingleBinary`, one Pod for all Loki roles
   - all scalable components set to `replicas: 0`, with gateway, caches, canary, self-monitoring and tests disabled
