@@ -318,7 +318,7 @@ Two changes in the application repos were released as backend **`v1.5.1`** and f
 **Real client IP.** A request to `/api` passes through Traefik, so the backend saw Traefik's Pod IP as the client, and the rate limit counted every user as one. The backend now trusts the `X-Forwarded-For` header, but only from proxies inside the Pod network ([Dockerfile](https://github.com/duyanh221204/vdt-backend/blob/main/Dockerfile)):
 
 ```dockerfile
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--proxy-headers", "--forwarded-allow-ips", "10.244.0.0/16"]
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--forwarded-allow-ips", "10.244.0.0/16"]
 ```
 
 uvicorn reads the header from right to left and skips trusted addresses, so it lands on the first address outside `10.244.0.0/16`. Traefik also drops any `X-Forwarded-For` sent by the client, so the header cannot be forged from outside.
