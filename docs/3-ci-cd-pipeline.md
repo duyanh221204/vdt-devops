@@ -170,12 +170,11 @@ ${DOCKER_PATH} push ${DOCKER_IMAGE}:${env.IMAGE_TAG}
 
 ## 3.6 Releasing a new version
 
-In a source repo, after committing the change:
+In a source repo, commit the change, tag it and push the tag:
 
 ```bash
-git push origin main
 git tag v1.2.0
-git push origin v1.2.0
+git push origin tag v1.2.0
 ```
 
 Then, for each release:

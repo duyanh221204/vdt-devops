@@ -47,7 +47,9 @@ spec:
   destination:
     namespace: argocd
   syncPolicy:
-    automated: { prune: true, selfHeal: true }
+    automated:
+      prune: true
+      selfHeal: true
 ```
 
 Each child Application uses **multiple sources**:
