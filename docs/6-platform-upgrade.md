@@ -107,7 +107,7 @@ notAfter=Mar 28 08:04:21 2029 GMT
 
 In the cluster, the certificate is the Secret `vdt2026-tls` in the `traefik` namespace, the one the `TLSStore` points to. It is committed as a SealedSecret ([6.5](#65-sealed-secrets)).
 
-TLS is terminated at Traefik; inside the cluster, Traefik talks to the Services over plain HTTP. ArgoCD normally redirects HTTP to HTTPS itself, which causes a redirect loop behind Traefik. `server.insecure: "true"` in `argocd-cmd-params-cm` ([ci-cd/argocd/argoCD.yaml](../ci-cd/argocd/argoCD.yaml)) turns that off.
+TLS is terminated at Traefik; inside the cluster, Traefik talks to the Services over plain HTTP. ArgoCD normally redirects HTTP to HTTPS itself, which causes a redirect loop behind Traefik. `server.insecure: "true"` in `argocd-cmd-params-cm` ([ci-cd/argocd/argocd-ingress.yaml](../ci-cd/argocd/argocd-ingress.yaml)) turns that off.
 
 ## 6.4 Ingress for every service
 
@@ -118,14 +118,14 @@ Each Ingress is defined together with the service it exposes:
 | `vdt2026.com` | frontend chart: [templates/frontend-ingress.yaml](https://github.com/duyanh221204/vdt-frontend-config/blob/main/templates/frontend-ingress.yaml), `frontend.ingress` in [values.yaml](https://github.com/duyanh221204/vdt-frontend-config/blob/main/values.yaml) |
 | `api.vdt2026.com`, `vdt2026.com/api` | backend chart: [templates/backend-ingress.yaml](https://github.com/duyanh221204/vdt-backend-config/blob/main/templates/backend-ingress.yaml), `backend.ingress` in [values.yaml](https://github.com/duyanh221204/vdt-backend-config/blob/main/values.yaml) |
 | `jenkins.vdt2026.com` | [ci-cd/jenkins/jenkins-ingress.yaml](../ci-cd/jenkins/jenkins-ingress.yaml) |
-| `argocd.vdt2026.com` | [ci-cd/argocd/argoCD.yaml](../ci-cd/argocd/argoCD.yaml), together with the `server.insecure` ConfigMap |
+| `argocd.vdt2026.com` | [ci-cd/argocd/argocd-ingress.yaml](../ci-cd/argocd/argocd-ingress.yaml), together with the `server.insecure` ConfigMap |
 | `grafana.vdt2026.com`, `prometheus.vdt2026.com` | `grafana.ingress` and `prometheus.ingress` in [prometheus-stack-values.yaml](https://github.com/duyanh221204/vdt-cloud-observability/blob/main/values/prometheus-stack-values.yaml); Grafana also gets `root_url: https://grafana.vdt2026.com` |
 
 The charts are deployed by ArgoCD after a push. The Jenkins and ArgoCD manifests are applied directly:
 
 ```bash
 kubectl apply -f ci-cd/jenkins/jenkins-ingress.yaml
-kubectl apply -f ci-cd/argocd/argoCD.yaml
+kubectl apply -f ci-cd/argocd/argocd-ingress.yaml
 kubectl -n argocd rollout restart deployment argocd-server
 kubectl get ingress -A
 ```
@@ -334,7 +334,7 @@ Pushing the tags `v1.5.1` and `v1.2.1` ran both pipelines on agent Pods, pushed 
 Once every host worked through Traefik, the old access paths were removed:
 
 - **Services:** every NodePort Service is now `ClusterIP`:
-  - `service.type` was changed in both app charts, [ci-cd/jenkins/jenkins.yaml](../ci-cd/jenkins/jenkins.yaml) and [ci-cd/argocd/argoCD.yaml](../ci-cd/argocd/argoCD.yaml).
+  - `service.type` was changed in both app charts, [ci-cd/jenkins/jenkins.yaml](../ci-cd/jenkins/jenkins.yaml) and [ci-cd/argocd/argocd.yaml](../ci-cd/argocd/argocd.yaml) (applied with `kubectl apply -f ci-cd/argocd/argocd.yaml`).
   - The `service` blocks of Grafana and Prometheus were removed, so the chart default (`ClusterIP`) applies.
 - **Jenkins:** the `docker.sock` mount was removed from [jenkins.yaml](../ci-cd/jenkins/jenkins.yaml), and the Docker CLI from [step 2.5](2-argocd-and-jenkins.md#25-let-jenkins-build-docker-images) was deleted from `/var/jenkins_home`.
 - **Worker:** Docker was removed. `containerd`, the Kubernetes runtime, was installed separately in step 1 and must stay, so do **not** run `apt autoremove` afterwards:

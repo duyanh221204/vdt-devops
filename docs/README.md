@@ -38,7 +38,7 @@ Since [step 6](6-platform-upgrade.md), every service is reached over HTTPS throu
 | `https://vdt2026.com` | Frontend; `/api` goes to the backend | [frontend-ingress.yaml](https://github.com/duyanh221204/vdt-frontend-config/blob/main/templates/frontend-ingress.yaml), [backend-ingress.yaml](https://github.com/duyanh221204/vdt-backend-config/blob/main/templates/backend-ingress.yaml) |
 | `https://api.vdt2026.com` | Backend (FastAPI — `/docs`, `/metrics`) | [backend-ingress.yaml](https://github.com/duyanh221204/vdt-backend-config/blob/main/templates/backend-ingress.yaml) |
 | `https://jenkins.vdt2026.com` | Jenkins | [ci-cd/jenkins/jenkins-ingress.yaml](../ci-cd/jenkins/jenkins-ingress.yaml) |
-| `https://argocd.vdt2026.com` | ArgoCD | [ci-cd/argocd/argoCD.yaml](../ci-cd/argocd/argoCD.yaml) |
+| `https://argocd.vdt2026.com` | ArgoCD | [ci-cd/argocd/argocd-ingress.yaml](../ci-cd/argocd/argocd-ingress.yaml) |
 | `https://grafana.vdt2026.com` | Grafana | [prometheus-stack-values.yaml](https://github.com/duyanh221204/vdt-cloud-observability/blob/main/values/prometheus-stack-values.yaml) |
 | `https://prometheus.vdt2026.com` | Prometheus | [prometheus-stack-values.yaml](https://github.com/duyanh221204/vdt-cloud-observability/blob/main/values/prometheus-stack-values.yaml) |
 
@@ -49,7 +49,7 @@ In steps 1–5, every service was a `NodePort`, reachable on either node IP (`19
 | 30000 | Backend | [app/helm/backend/values.yaml](https://github.com/duyanh221204/vdt-backend-config/blob/9041ade/values.yaml) |
 | 30001 | Frontend | [app/helm/frontend/values.yaml](https://github.com/duyanh221204/vdt-frontend-config/blob/68dc55e/values.yaml) |
 | 32000 | Jenkins | [ci-cd/jenkins/jenkins.yaml](https://github.com/duyanh221204/vdt-devops/blob/initial-setup/ci-cd/jenkins/jenkins.yaml) |
-| 32001 / 32002 | ArgoCD (HTTP / HTTPS) | [ci-cd/argocd/argoCD.yaml](https://github.com/duyanh221204/vdt-devops/blob/initial-setup/ci-cd/argocd/argoCD.yaml) |
+| 32001 / 32002 | ArgoCD (HTTP / HTTPS) | [ci-cd/argocd/argocd.yaml](https://github.com/duyanh221204/vdt-devops/blob/initial-setup/ci-cd/argocd/argoCD.yaml) |
 | 32100 | Grafana | [prometheus-stack-values.yaml](https://github.com/duyanh221204/vdt-cloud-observability/blob/1241964/values/prometheus-stack-values.yaml) |
 | 32200 | Prometheus | [prometheus-stack-values.yaml](https://github.com/duyanh221204/vdt-cloud-observability/blob/1241964/values/prometheus-stack-values.yaml) |
 
@@ -77,7 +77,8 @@ vdt-devops/
 │       └── frontend/                 # frontend + Ingress
 ├── ci-cd/
 │   ├── argocd/
-│   │   ├── argoCD.yaml               # argocd-server Service, server.insecure, Ingress
+│   │   ├── argocd.yaml               # argocd-server Service
+│   │   ├── argocd-ingress.yaml       # server.insecure ConfigMap + Ingress
 │   │   └── apps/
 │   │       ├── vdt-backend-app.yaml
 │   │       └── vdt-frontend-app.yaml

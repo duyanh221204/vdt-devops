@@ -63,7 +63,7 @@ kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/st
 
 ### Expose the UI with a NodePort
 
-[ci-cd/argocd/argoCD.yaml](https://github.com/duyanh221204/vdt-devops/blob/initial-setup/ci-cd/argocd/argoCD.yaml) redefines the `argocd-server` Service as `NodePort`, with fixed ports **32001** (HTTP) and **32002** (HTTPS):
+[ci-cd/argocd/argocd.yaml](https://github.com/duyanh221204/vdt-devops/blob/initial-setup/ci-cd/argocd/argoCD.yaml) redefines the `argocd-server` Service as `NodePort`, with fixed ports **32001** (HTTP) and **32002** (HTTPS):
 
 ```yaml
 spec:
@@ -82,7 +82,7 @@ spec:
 Apply it:
 
 ```bash
-kubectl apply -f ci-cd/argocd/argoCD.yaml
+kubectl apply -f ci-cd/argocd/argocd.yaml
 kubectl get services -n argocd
 ```
 
