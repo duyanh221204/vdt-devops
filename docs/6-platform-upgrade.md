@@ -1,8 +1,8 @@
 # 6. Platform Upgrade
 
-Steps 1–5 built a working system. Reviewing it afterwards showed several weaknesses in how it is built, exposed and secured. This step fixes them without changing what the application does.
+Steps 1–5 built a working system, but with weaknesses in how images are built, how services are exposed and how credentials are stored. This step fixes them without changing what the application does.
 
-Steps 1–5 describe the **initial setup**, which is kept in the Git tag `initial-setup` of this repo. This step describes the changes. The `main` branch holds the result.
+Steps 1–5 describe the **initial setup**, kept in this repo's Git tag `initial-setup`. This step describes the changes, and the `main` branch holds the result.
 
 ## Why
 
@@ -30,22 +30,20 @@ browser ──> hosts file: *.vdt2026.com = 192.168.192.100 (MetalLB)
 | BuildKit | `moby/buildkit:v0.35.2-rootless` |
 | Jenkins Kubernetes plugin | 4568.v451eb_61b_83ea_ |
 
-The new platform components are deployed **the GitOps way**, like the observability stack: each one is an ArgoCD Application that points to an upstream Helm chart, with its values inline. They live in [platform/](../platform), one folder per component, and are applied from the repo root like [ci-cd/argocd/apps/](../ci-cd/argocd/apps).
+The new platform components are installed **the GitOps way**, like the observability stack: each one is an ArgoCD Application that points to an upstream Helm chart and sets its values inline. The Applications are in [platform/](../platform), one folder per component.
 
 ## 6.1 MetalLB
 
-A Service of type **LoadBalancer** asks the platform for an external IP. On a cloud provider, the cloud's load balancer answers. On bare-metal VMs nothing answers, and the Service stays `<pending>` forever.
+A Service of type **LoadBalancer** needs an external IP. On a cloud provider, the cloud's load balancer provides it. On self-managed VMs like these, nothing provides it, and the Service's `EXTERNAL-IP` stays `<pending>`.
 
-**MetalLB** fills that gap. In **L2 mode** it assigns an IP from a pool to the Service, and one node answers ARP requests for that IP. To the rest of the network, the IP looks like an extra address of that node. No router configuration is needed.
+**MetalLB** provides these IPs. In **L2 mode** it gives the Service an IP from a pool, and one node replies to ARP requests for that IP, so the rest of the network sees it as an extra address of that node. No router configuration is needed.
 
 The pool is `192.168.192.100–110`. It must stay outside the DHCP range of the VMware NAT network (`192.168.192.128–254`).
 
-Create the files:
+- [platform/metallb/metallb-app.yaml](../platform/metallb/metallb-app.yaml) is the ArgoCD Application for chart `metallb` 0.16.2. `frrk8s.enabled: false` turns off the FRR backend, which only BGP mode needs.
+- [platform/metallb/metallb-config.yaml](../platform/metallb/metallb-config.yaml) defines the `IPAddressPool` and the `L2Advertisement`.
 
-- [platform/metallb/metallb-app.yaml](../platform/metallb/metallb-app.yaml): the ArgoCD Application for chart `metallb` 0.16.2. `frrk8s.enabled: false` turns off the FRR backend, which is only needed for BGP mode.
-- [platform/metallb/metallb-config.yaml](../platform/metallb/metallb-config.yaml): the `IPAddressPool` and the `L2Advertisement`.
-
-The config uses MetalLB's CRDs, so apply it only after the app is Synced:
+The config uses MetalLB's CRDs, so it is applied after the app is Synced:
 
 ```bash
 kubectl apply -f platform/metallb/metallb-app.yaml
@@ -58,14 +56,14 @@ kubectl -n metallb-system get pods,ipaddresspool,l2advertisement
 
 ## 6.2 Traefik and the vdt2026.com domain
 
-An **Ingress** routes HTTP requests to Services by **host name and path** (layer 7). An Ingress resource is only a rule. An **Ingress controller** applies it. Here, **Traefik** is the controller: it supports the standard `Ingress` resource. Traefik's Service is now the only `LoadBalancer` Service in the cluster.
+An **Ingress** routes HTTP requests to Services by **host name and path** (layer 7). The Ingress resource only holds the rules; an **Ingress controller** enforces them. Here the controller is **Traefik**, which reads standard `Ingress` resources. Its Service is the only `LoadBalancer` Service in the cluster.
 
-Create the file [platform/traefik/traefik-app.yaml](../platform/traefik/traefik-app.yaml), the ArgoCD Application for chart `traefik` 41.7.1. Chart 42.0.0 and later require Kubernetes ≥ 1.30, and this cluster runs v1.29. The main values are:
+[platform/traefik/traefik-app.yaml](../platform/traefik/traefik-app.yaml) is the ArgoCD Application for chart `traefik` 41.7.1. Chart 42.0.0 and later need Kubernetes 1.30 or newer, and this cluster runs v1.29. The main values are:
 
 - `service.annotations: metallb.io/loadBalancerIPs: 192.168.192.100` asks MetalLB for a fixed IP.
 - `externalTrafficPolicy: Local` keeps the client's real IP, which the backend needs ([6.7](#67-application-changes-and-release)).
 - The `traefik` IngressClass is the default class.
-- Port 80 redirects to 443, and a `TLSStore` serves the certificate of [6.3](#63-https-with-mkcert) for every host.
+- Port 80 redirects to 443, and a `TLSStore` serves the certificate from [6.3](#63-https-with-mkcert) for every host.
 - A ServiceMonitor lets Prometheus scrape Traefik's metrics.
 
 ```bash
@@ -75,7 +73,7 @@ kubectl -n traefik get pods,svc
 
 ![Traefik Service with the MetalLB IP](../images/6-traefik-svc.png)
 
-**Domain.** `vdt2026.com` is not registered in public DNS, so it cannot clash with a real website. The Windows host resolves the names through its hosts file (`C:\Windows\System32\drivers\etc\hosts`):
+**Domain.** `vdt2026.com` is not a registered domain, so no real website uses it. The Windows host resolves the names through its hosts file (`C:\Windows\System32\drivers\etc\hosts`):
 
 ```text
 192.168.192.100  vdt2026.com api.vdt2026.com jenkins.vdt2026.com argocd.vdt2026.com grafana.vdt2026.com prometheus.vdt2026.com
@@ -92,7 +90,7 @@ kubectl -n traefik get pods,svc
 
 ## 6.3 HTTPS with mkcert
 
-A browser trusts a TLS certificate only when a trusted CA signed it. Let's Encrypt cannot issue one for a domain nobody owns. A **local CA** therefore signs one wildcard certificate for every host. **mkcert** creates that CA on the Windows host and signs the certificate:
+A browser trusts a TLS certificate only if it is signed by a CA it trusts. Let's Encrypt only issues certificates for domains you own, so a **local CA** is used instead. **mkcert** creates the CA on the Windows host and signs one wildcard certificate that covers every host:
 
 ```powershell
 winget install FiloSottile.mkcert
@@ -107,13 +105,13 @@ X509v3 Subject Alternative Name:
 notAfter=Mar 28 08:04:21 2029 GMT
 ```
 
-The certificate goes into the cluster as the Secret `vdt2026-tls` in the `traefik` namespace, which the `TLSStore` points to. It is stored as a SealedSecret ([6.5](#65-sealed-secrets)).
+In the cluster, the certificate is the Secret `vdt2026-tls` in the `traefik` namespace, the one the `TLSStore` points to. It is committed as a SealedSecret ([6.5](#65-sealed-secrets)).
 
-TLS ends at Traefik, and Traefik talks to the Services over plain HTTP inside the cluster. ArgoCD normally serves TLS itself, which would cause a redirect loop behind Traefik. `server.insecure: "true"` in `argocd-cmd-params-cm` ([ci-cd/argocd/argoCD.yaml](../ci-cd/argocd/argoCD.yaml)) turns that off.
+TLS is terminated at Traefik; inside the cluster, Traefik talks to the Services over plain HTTP. ArgoCD normally redirects HTTP to HTTPS itself, which causes a redirect loop behind Traefik. `server.insecure: "true"` in `argocd-cmd-params-cm` ([ci-cd/argocd/argoCD.yaml](../ci-cd/argocd/argoCD.yaml)) turns that off.
 
 ## 6.4 Ingress for every service
 
-Each Ingress is defined next to the thing it exposes:
+Each Ingress is defined together with the service it exposes:
 
 | Host | Defined in |
 |------|------------|
@@ -134,7 +132,7 @@ kubectl get ingress -A
 
 ![Ingresses](../images/6-ingress-list.png)
 
-**`/api` is now routed by Traefik.** In step 2, nginx in the frontend Pod reverse-proxied `/api/` to the backend. The backend chart now adds a second rule, `vdt2026.com` + path `/api` → `vdt-backend-svc:8000`. Traefik picks the longest matching path, so `/api/...` goes straight to the backend and everything else goes to nginx. The `location /api/` block was removed from [nginx.conf](https://github.com/duyanh221204/vdt-frontend/blob/main/nginx.conf). The browser still calls its own origin, so there is still no CORS issue.
+**`/api` is now routed by Traefik.** In step 2, nginx in the frontend Pod reverse-proxied `/api/` to the backend. The backend chart now adds a second rule, `vdt2026.com` + path `/api` → `vdt-backend-svc:8000`. Traefik picks the longest matching path, so `/api/...` goes straight to the backend and everything else goes to nginx. The `location /api/` block was removed from [nginx.conf](https://github.com/duyanh221204/vdt-frontend/blob/main/nginx.conf). The browser still calls its own origin, so CORS is still not needed.
 
 ![Frontend at https://vdt2026.com](../images/6-frontend-domain.png)
 
@@ -144,7 +142,7 @@ kubectl get ingress -A
 
 ![Prometheus targets at https://prometheus.vdt2026.com](../images/6-prometheus-domain.png)
 
-**Jenkins and the GitHub webhook.** *Manage Jenkins → System → Jenkins URL* is now `https://jenkins.vdt2026.com/`. GitHub does not follow redirects when it delivers a webhook, so ngrok must forward to port 443 directly instead of to the old NodePort. `--host-header=rewrite` sends the Jenkins host name, which Traefik routes on:
+**Jenkins and the GitHub webhook.** *Manage Jenkins → System → Jenkins URL* is now `https://jenkins.vdt2026.com/`. ngrok now forwards to Traefik instead of the old NodePort, and it must use `https://` directly: Traefik redirects HTTP to HTTPS, and GitHub does not follow redirects when it delivers a webhook. `--host-header=rewrite` replaces the ngrok host name with `jenkins.vdt2026.com`, so Traefik can route the request:
 
 ```powershell
 ngrok http https://jenkins.vdt2026.com --host-header=rewrite
@@ -154,13 +152,13 @@ ngrok http https://jenkins.vdt2026.com --host-header=rewrite
 
 ## 6.5 Sealed Secrets
 
-A Kubernetes Secret is only **base64-encoded**, not encrypted, so it cannot be committed to Git. **Sealed Secrets** splits the job:
+A Kubernetes Secret is only **base64-encoded**, not encrypted, so it must not be committed to Git. **Sealed Secrets** solves this with a key pair:
 
 - A **controller** in the cluster holds a private key.
 - **`kubeseal`** encrypts a Secret with the matching public key into a **SealedSecret**, which is safe to commit.
-- The controller decrypts each SealedSecret into a normal Secret. A SealedSecret only decrypts under the name and namespace it was sealed for.
+- The controller decrypts each SealedSecret into a normal Secret. A SealedSecret can only be decrypted into the name and namespace it was sealed for.
 
-Create the file [platform/sealed-secrets/sealed-secrets-app.yaml](../platform/sealed-secrets/sealed-secrets-app.yaml), the ArgoCD Application for chart `sealed-secrets` 2.22.0. Then install `kubeseal` on the master:
+[platform/sealed-secrets/sealed-secrets-app.yaml](../platform/sealed-secrets/sealed-secrets-app.yaml) is the ArgoCD Application for chart `sealed-secrets` 2.22.0. Apply it, then install `kubeseal` on the master:
 
 ```bash
 kubectl apply -f platform/sealed-secrets/sealed-secrets-app.yaml
@@ -202,7 +200,7 @@ The plain-text fields were removed from `values.yaml`. The Deployments now read 
 Other details:
 
 - Each SealedSecret has `argocd.argoproj.io/sync-wave: "-1"`, so ArgoCD creates it before the Deployments that use it.
-- [db-deployment.yaml](https://github.com/duyanh221204/vdt-backend-config/blob/main/templates/db-deployment.yaml) now uses `strategy: Recreate`. Moving `POSTGRES_PASSWORD` to `secretKeyRef` changes the Pod spec. With `RollingUpdate`, a second PostgreSQL would start on the same hostPath data directory before the first one stops.
+- [db-deployment.yaml](https://github.com/duyanh221204/vdt-backend-config/blob/main/templates/db-deployment.yaml) now uses `strategy: Recreate`. Moving `POSTGRES_PASSWORD` to `secretKeyRef` changes the Pod spec, so the Pod is replaced. With `RollingUpdate`, the new PostgreSQL Pod would start on the same hostPath data directory before the old one stops.
 - The controller's private key is backed up outside Git. Without it, a rebuilt cluster cannot decrypt the SealedSecrets in the repos:
 
 ```bash
@@ -222,7 +220,7 @@ The **Kubernetes plugin** runs every build in its own **agent Pod**, which is de
 - `jnlp`, added by the plugin, connects back to Jenkins and runs the checkout and the `git` steps.
 - `buildkit` builds and pushes the image.
 
-**Rootless BuildKit** builds images inside a user namespace, as UID 1000, with no daemon and no root on the node.
+**Rootless BuildKit** builds images as UID 1000 inside a user namespace. It needs no Docker daemon and no root access on the node.
 
 **1. Allow user namespaces on the worker.** Ubuntu 26.04 blocks unprivileged user namespaces by default, and rootless BuildKit needs them:
 
@@ -231,7 +229,7 @@ echo 'kernel.apparmor_restrict_unprivileged_userns=0' | sudo tee /etc/sysctl.d/9
 sudo sysctl --system
 ```
 
-**2. Give Jenkins a ServiceAccount.** Create the file [ci-cd/jenkins/jenkins-rbac.yaml](../ci-cd/jenkins/jenkins-rbac.yaml): a ServiceAccount `jenkins` that can create, watch and delete Pods in the `jenkins` namespace only. [ci-cd/jenkins/jenkins.yaml](../ci-cd/jenkins/jenkins.yaml) now sets `serviceAccountName: jenkins` and `strategy: Recreate`, for the same hostPath reason as PostgreSQL.
+**2. Give Jenkins a ServiceAccount.** [ci-cd/jenkins/jenkins-rbac.yaml](../ci-cd/jenkins/jenkins-rbac.yaml) defines a ServiceAccount `jenkins` that can create, watch and delete Pods, only in the `jenkins` namespace. [ci-cd/jenkins/jenkins.yaml](../ci-cd/jenkins/jenkins.yaml) now sets `serviceAccountName: jenkins` and `strategy: Recreate`, for the same hostPath reason as PostgreSQL.
 
 ```bash
 kubectl apply -f ci-cd/jenkins/jenkins-rbac.yaml
@@ -307,7 +305,7 @@ container('buildkit') {
 }
 ```
 
-An agent Pod is created for the build, runs, and is deleted when the build ends:
+Each build creates an agent Pod, which is deleted when the build ends:
 
 ![Agent Pod lifecycle](../images/6-jenkins-agent-pod.png)
 
@@ -321,7 +319,7 @@ Two changes in the application repos were released as backend **`v1.5.1`** and f
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--forwarded-allow-ips", "10.244.0.0/16"]
 ```
 
-uvicorn reads the header from right to left and skips trusted addresses, so it lands on the first address outside `10.244.0.0/16`. Traefik also drops any `X-Forwarded-For` sent by the client, so the header cannot be forged from outside.
+uvicorn reads the header from right to left and skips trusted addresses, so it takes the first address outside `10.244.0.0/16`, which is the client. Traefik also drops any `X-Forwarded-For` sent by the client, so the header cannot be forged from outside.
 
 **Seed passwords from the Secret.** [configuration/app_init.py](https://github.com/duyanh221204/vdt-backend/blob/main/configuration/app_init.py) used to create `admin` and `user` with hard-coded passwords. It now reads `ADMIN_PASSWORD` and `USER_PASSWORD`, which come from `vdt-backend-secret`. If a stored hash no longer matches, it is updated at startup, so changing a password only means changing the Secret.
 
@@ -333,14 +331,13 @@ Pushing the tags `v1.5.1` and `v1.2.1` ran both pipelines on agent Pods, pushed 
 
 ## 6.8 Cleanup
 
-With every host working through Traefik, the old access paths were removed:
+Once every host worked through Traefik, the old access paths were removed:
 
-- **Services:** every NodePort Service became `ClusterIP`:
-  - `service.type` in both app charts,
-  - [ci-cd/jenkins/jenkins.yaml](../ci-cd/jenkins/jenkins.yaml) and [ci-cd/argocd/argoCD.yaml](../ci-cd/argocd/argoCD.yaml),
-  - the `service` blocks of Grafana and Prometheus were removed, so the chart default (`ClusterIP`) applies.
+- **Services:** every NodePort Service is now `ClusterIP`:
+  - `service.type` was changed in both app charts, [ci-cd/jenkins/jenkins.yaml](../ci-cd/jenkins/jenkins.yaml) and [ci-cd/argocd/argoCD.yaml](../ci-cd/argocd/argoCD.yaml).
+  - The `service` blocks of Grafana and Prometheus were removed, so the chart default (`ClusterIP`) applies.
 - **Jenkins:** the `docker.sock` mount was removed from [jenkins.yaml](../ci-cd/jenkins/jenkins.yaml), and the Docker CLI from [step 2.5](2-argocd-and-jenkins.md#25-let-jenkins-build-docker-images) was deleted from `/var/jenkins_home`.
-- **Worker:** Docker was removed. `containerd`, the Kubernetes runtime, was installed separately in step 1 and stays. Do **not** run `apt autoremove`:
+- **Worker:** Docker was removed. `containerd`, the Kubernetes runtime, was installed separately in step 1 and must stay, so do **not** run `apt autoremove` afterwards:
 
 ```bash
 sudo systemctl disable --now docker.service docker.socket
