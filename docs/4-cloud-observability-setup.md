@@ -1,13 +1,13 @@
 # 4. Cloud Observability Setup
 
-This step deploys the observability stack. It is deployed **the GitOps way**, like the applications: Helm charts are referenced by ArgoCD Applications that live in Git, in the [cloud-observability](https://github.com/duyanh221204/vdt-cloud-observability) repo. Step 5 describes what is collected from the backend and how the signals are linked.
+This step deploys the observability stack. Like the applications, it is deployed by ArgoCD from Git, from the [cloud-observability](https://github.com/duyanh221204/vdt-cloud-observability) repo. Step 5 describes what is collected from the backend and how the signals are linked.
 
 ## Concepts
 
 **Observability** is the ability to understand what happens inside a system from the data it produces.
 
-- **Monitoring** answers *"is the system working?"*: it watches known metrics and alerts when a threshold is crossed.
-- **Observability** answers *"why is it not working?"*: it analyzes telemetry to find root causes, including for failures nobody predicted.
+- **Monitoring** checks whether the system is working: it watches known metrics and alerts when a threshold is crossed.
+- **Observability** is used to find why it is not working: it analyzes telemetry to find root causes, including for failures nobody predicted.
 
 The telemetry has three pillars:
 
@@ -21,9 +21,9 @@ Grafana is the single UI for all three.
 
 How each signal is collected:
 
-- **Pull-based metrics:** Prometheus periodically *scrapes* an HTTP endpoint (`/metrics`) on each target. It is simple to configure, and a target that stops answering is detected immediately as `down`.
-- **ServiceMonitor:** a CRD of the Prometheus Operator, shipped with kube-prometheus-stack. It selects Kubernetes Services by label and tells Prometheus which port and path to scrape. Adding a target therefore means adding a ServiceMonitor next to the app, with no edit to the Prometheus config.
-- **Centralized logging:** reading logs Pod by Pod does not scale. A **collector** (Promtail) ships every container's logs to a **store** (Loki). Loki indexes only labels, not the full text, which keeps it light. Grafana is the **UI**.
+- **Pull-based metrics:** Prometheus periodically *scrapes* an HTTP endpoint (`/metrics`) on each target. A target that stops responding is marked `down`.
+- **ServiceMonitor:** a CRD of the Prometheus Operator. It selects Kubernetes Services by label and defines which port and path Prometheus scrapes, so adding a target needs no edit to the Prometheus config.
+- **Centralized logging:** reading logs Pod by Pod does not scale. A **collector** (Promtail) ships every container's logs to a **store** (Loki). Loki indexes only labels, not the full text, which keeps it light.
 
 ## Architecture
 
@@ -57,7 +57,7 @@ Each child Application uses **multiple sources**:
 - The upstream Helm chart, at a pinned version.
 - This Git repo, given `ref: values`.
 
-`$values/...` then points at a values file stored in Git. This keeps upstream charts unmodified while all custom configuration stays versioned in the repo.
+`$values/...` then points at a values file stored in Git, so the upstream charts stay unmodified.
 
 ```yaml
 # cloud-observability/applications/loki-app.yaml
@@ -92,7 +92,7 @@ The worker has 5 GB of RAM and also runs the apps, ArgoCD and Jenkins. All value
 - **Prometheus** ([values](https://github.com/duyanh221204/vdt-cloud-observability/blob/1241964/values/prometheus-stack-values.yaml)):
   - `retention: 2d`, `scrapeInterval: 30s`
   - NodePort **32200**
-  - `serviceMonitorSelectorNilUsesHelmValues: false` and `serviceMonitorNamespaceSelectorNilUsesHelmValues: false`, so Prometheus picks up ServiceMonitors from **any** namespace and with any labels, not only those of its own Helm release
+  - the two `...NilUsesHelmValues: false` settings let Prometheus pick up ServiceMonitors from **any** namespace and with any labels
   - `exemplar-storage` (see [step 5](5-metrics-logs-traces.md#55-linking-metrics-to-traces-exemplars))
 
   ```yaml
@@ -118,7 +118,7 @@ The worker has 5 GB of RAM and also runs the apps, ArgoCD and Jenkins. All value
 
 - **Loki** ([values](https://github.com/duyanh221204/vdt-cloud-observability/blob/main/values/loki-values.yaml)):
   - `deploymentMode: SingleBinary`, one Pod for all Loki roles
-  - all scalable components set to `replicas: 0`, with gateway, caches, canary, self-monitoring and tests disabled
+  - all other components disabled or set to `replicas: 0`
   - `filesystem` storage on an `emptyDir`, with `auth_enabled: false`
 - **Promtail** ([values](https://github.com/duyanh221204/vdt-cloud-observability/blob/main/values/promtail-values.yaml)): pushes to `http://loki.observability.svc.cluster.local:3100/loki/api/v1/push`.
 - **Tempo** ([values](https://github.com/duyanh221204/vdt-cloud-observability/blob/main/values/tempo-values.yaml)): `local` trace storage on an `emptyDir`. The chart's default receivers include OTLP gRPC on **4317**.
@@ -169,8 +169,8 @@ spec:
       interval: 15s
 ```
 
-- The `release: prometheus-stack` label is the label Prometheus selects on by default. Here the selectors are opened up by the values above, so the label is kept only for compatibility.
-- The ServiceMonitor CRD comes from kube-prometheus-stack. The backend app can only sync this resource after step 4.3.
+- The `release: prometheus-stack` label is what Prometheus selects by default. With the open selectors above it is not required, but it is kept.
+- The ServiceMonitor CRD comes from kube-prometheus-stack, so the backend app can only sync this resource after step 4.3.
 
 **2. OTLP endpoint:** passed to the backend as an environment variable from [values.yaml](https://github.com/duyanh221204/vdt-backend-config/blob/main/values.yaml):
 

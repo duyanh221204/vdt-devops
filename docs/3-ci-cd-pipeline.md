@@ -38,7 +38,7 @@ A release has **one version number**: the Git tag `vX.Y.Z` pushed on the source 
 | Docker image tag | `nguyenduyanh221204/vdt-backend:v1.2.0` |
 | `image.tag` in the config repo | `vdt-backend-config/values.yaml` → `tag: v1.2.0` |
 
-Images are never tagged `latest`. Every running Pod therefore points to an exact image, and every image points to an exact commit. Rolling back means moving `image.tag` to an earlier version.
+Images are never tagged `latest`, so every running Pod points to an exact image, and every image to an exact commit.
 
 ## Flow
 
@@ -69,7 +69,7 @@ ngrok http 192.168.192.136:32000
 
 ![ngrok tunnel](../images/3-ngrok.png)
 
-The `Forwarding` URL (`https://<subdomain>.ngrok-free.dev`) is the public address of Jenkins. On the free plan this URL can change when ngrok restarts. If it changes, update the webhooks.
+The `Forwarding` URL (`https://<subdomain>.ngrok-free.dev`) is the public address of Jenkins. On the free plan it can change when ngrok restarts, and the webhooks must then be updated.
 
 > **Changed in step 6:** ngrok forwards to `https://jenkins.vdt2026.com` ([6.4](6-platform-upgrade.md#64-ingress-for-every-service)).
 
@@ -79,7 +79,7 @@ Add a webhook on **each source repo** (`vdt-backend` and `vdt-frontend`) under *
 
 | Field | Value |
 |-------|-------|
-| Payload URL | `https://<ngrok-domain>/github-webhook/`. This endpoint is provided by the Jenkins GitHub plugin; keep the trailing `/` |
+| Payload URL | `https://<ngrok-domain>/github-webhook/` (with the trailing `/`) |
 | Content type | `application/json` |
 | SSL verification | Enabled |
 | Events | *Let me select individual events* → **Pushes** and **Branch or tag creation** |
@@ -154,7 +154,7 @@ The two files are identical except for `DOCKER_IMAGE` and `CONFIG_REPO_URL`.
 | Update Config Repo | Replace `tag:` in `values.yaml` with the Git tag, then commit `Update image tag to <tag> via Jenkins Pipeline` as `Jenkins CI` and push to `main` |
 | Post | Clean the workspace |
 
-The tag check makes every release reach the cluster as a new, higher version. A re-pushed or older tag fails early, before anything is built.
+Every release is therefore a new, higher version: a re-pushed or older tag fails at this check, before anything is built.
 
 The build stage calls the Docker CLI from [step 2.5](2-argocd-and-jenkins.md#25-let-jenkins-build-docker-images) (`DOCKER_PATH = '/var/jenkins_home/docker'`):
 
@@ -177,16 +177,7 @@ git tag v1.2.0
 git push origin tag v1.2.0
 ```
 
-Then, for each release:
-
-1. The webhook delivers a `push` event for `refs/tags/vX.Y.Z`.
-2. Jenkins runs the pipeline.
-3. The image is pushed to Docker Hub.
-4. Jenkins commits the new tag to the config repo.
-5. ArgoCD syncs.
-6. The Pod is replaced with the new image.
-
-The two releases below show this for each app.
+The two releases below show what happens next, for each app.
 
 ### Backend release `v1.2.0`
 
@@ -194,7 +185,7 @@ The change (the root message in `main.py`) is committed, tagged and pushed:
 
 ![Commit, tag and push](../images/3-backend-release-tag.png)
 
-**1. Webhook delivered.** GitHub sends a `push` event with `"ref": "refs/tags/v1.2.0"`, and Jenkins answers `200`:
+**1. Webhook delivered.** GitHub sends a `push` event with `"ref": "refs/tags/v1.2.0"`, and Jenkins returns `200`:
 
 ![Backend webhook delivery](../images/3-backend-webhook-delivery.png)
 
@@ -212,7 +203,7 @@ The change (the root message in `main.py`) is committed, tagged and pushed:
 
 ![Backend config repo commit](../images/3-backend-config-commit.png)
 
-**5. ArgoCD syncs.** ArgoCD polls the config repo (about every 3 minutes by default). It sees the new commit (`OutOfSync`), runs an automated sync, and the app returns to `Synced` / `Healthy`. Every deployment is recorded with its Git revision:
+**5. ArgoCD syncs.** ArgoCD polls the config repo (about every 3 minutes), detects the new commit (`OutOfSync`), syncs automatically, and the app returns to `Synced` / `Healthy`. Every deployment is recorded with its Git revision:
 
 ![Backend ArgoCD history](../images/3-backend-argocd-history.png)
 
@@ -230,7 +221,7 @@ The change (the root message in `main.py`) is committed, tagged and pushed:
 
 The change (removing the role badge from the header) is released the same way, with tag `v1.0.1` on `vdt-frontend`.
 
-**1. Webhook delivered.** One tag push produces a `create` event and a `push` event. Jenkins reacts to the `push`:
+**1. Webhook delivered.** One tag push produces a `create` event and a `push` event. The build is triggered by the `push`:
 
 ![Frontend webhook deliveries](../images/3-frontend-webhook-deliveries.png)
 

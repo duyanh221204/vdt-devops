@@ -92,7 +92,7 @@ async def metrics(request: Request):
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 ```
 
-The endpoint at http://192.168.192.136:30000/metrics (`https://api.vdt2026.com/metrics` since [step 6](6-platform-upgrade.md#64-ingress-for-every-service); classic text format) exposes the custom metrics together with the default Python and process metrics:
+The endpoint at http://192.168.192.136:30000/metrics (`https://api.vdt2026.com/metrics` after [step 6](6-platform-upgrade.md#64-ingress-for-every-service)) exposes the custom metrics together with the default Python and process metrics:
 
 ![Backend /metrics](../images/5-backend-metrics.png)
 
@@ -285,7 +285,7 @@ Trace of a failed login (`401`), showing the database spans:
 
 Sections 5.1–5.3 set up each signal on its own. The next two sections connect them, following the links listed at the [top of this page](#5-metrics-logs-traces-and-their-correlation).
 
-The logs already contain `trace_id=<32 hex>` ([5.2](#log-format)). The rest is Grafana datasource configuration. It is provisioned through `grafana.additionalDataSources` in [prometheus-stack-values.yaml](https://github.com/duyanh221204/vdt-cloud-observability/blob/main/values/prometheus-stack-values.yaml), so it is versioned in Git and synced by ArgoCD rather than clicked together in the UI.
+The logs already contain `trace_id=<32 hex>` ([5.2](#log-format)). The rest is Grafana datasource configuration. It is provisioned through `grafana.additionalDataSources` in [prometheus-stack-values.yaml](https://github.com/duyanh221204/vdt-cloud-observability/blob/main/values/prometheus-stack-values.yaml), so it is versioned in Git and synced by ArgoCD.
 
 ### Trace → Logs (`tracesToLogsV2` on the Tempo datasource)
 
@@ -356,7 +356,7 @@ def current_trace_exemplar():
     return None
 ```
 
-**2. The app serves exemplars in OpenMetrics format.** Exemplars only exist in the OpenMetrics text format, so `/metrics` switches format based on the `Accept` header (see [5.1](#instrumentation)). Prometheus asks for OpenMetrics when it scrapes. Exemplars appear after `#`:
+**2. The app serves exemplars in OpenMetrics format.** Exemplars only exist in the OpenMetrics text format, so `/metrics` switches format based on the `Accept` header (see [5.1](#instrumentation)). Prometheus requests OpenMetrics when it scrapes. Exemplars appear after `#`:
 
 ```bash
 curl -s -H "Accept: application/openmetrics-text" http://192.168.192.136:30000/metrics | grep -A3 _bucket

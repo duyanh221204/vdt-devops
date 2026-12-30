@@ -23,7 +23,7 @@ sudo mkdir -p /data/postgres_home
 sudo chown -R 999:999 /data/postgres_home     # user "postgres" in postgres:15-alpine
 ```
 
-**Docker Engine** is also installed on the worker. The Jenkins image has no Docker, so Jenkins builds images by talking to this engine through `/var/run/docker.sock` (see [2.5](#25-let-jenkins-build-docker-images)).
+**Docker Engine** is also installed on the worker. The Jenkins image has no Docker, so Jenkins builds images with this engine through `/var/run/docker.sock` (see [2.5](#25-let-jenkins-build-docker-images)).
 
 Install Docker **before** deploying Jenkins. Otherwise the socket does not exist yet, and the kubelet creates an empty directory in its place when it mounts the hostPath.
 
@@ -45,8 +45,6 @@ sudo systemctl enable --now docker
 sudo systemctl restart docker.socket
 sudo systemctl restart docker
 ```
-
-> **Security note:** access to `docker.sock` is root-equivalent on the worker. This is acceptable for a lab cluster. A production setup would build images with a rootless builder instead, such as Kaniko or BuildKit.
 
 > **Changed in step 6:** Docker was removed from the worker, and images are built by rootless BuildKit ([6.6](6-platform-upgrade.md#66-buildkit-on-jenkins-kubernetes-agents), [6.8](6-platform-upgrade.md#68-cleanup)).
 
@@ -126,12 +124,12 @@ Dockerfiles: [backend](https://github.com/duyanh221204/vdt-backend/blob/main/Doc
 
 ### Helm config repos
 
-Each app has a separate **config repo** that holds its Helm chart. ArgoCD watches these repos, not the source repos. This separates "what code exists" from "what runs in the cluster".
+Each app has a separate **config repo** that holds its Helm chart. ArgoCD watches these repos, not the source repos.
 
 | Chart | Resources | Main settings |
 |-------|-----------|---------------|
-| [vdt-backend-config](https://github.com/duyanh221204/vdt-backend-config) | backend Deployment and NodePort Service; PostgreSQL Deployment and ClusterIP Service; PV/PVC (hostPath `/data/postgres_home`); ConfigMap with [db.sql](https://github.com/duyanh221204/vdt-backend-config/blob/main/db.sql) mounted into `/docker-entrypoint-initdb.d/`; ServiceMonitor (added in [step 4](4-cloud-observability-setup.md)) | [values.yaml](https://github.com/duyanh221204/vdt-backend-config/blob/9041ade/values.yaml) |
-| [vdt-frontend-config](https://github.com/duyanh221204/vdt-frontend-config) | frontend Deployment and NodePort Service | [values.yaml](https://github.com/duyanh221204/vdt-frontend-config/blob/68dc55e/values.yaml) |
+| [vdt-backend-config](https://github.com/duyanh221204/vdt-backend-config) | backend (NodePort); PostgreSQL with hostPath `/data/postgres_home` and the [db.sql](https://github.com/duyanh221204/vdt-backend-config/blob/main/db.sql) seed; ServiceMonitor (added in [step 4](4-cloud-observability-setup.md)) | [values.yaml](https://github.com/duyanh221204/vdt-backend-config/blob/9041ade/values.yaml) |
+| [vdt-frontend-config](https://github.com/duyanh221204/vdt-frontend-config) | frontend (NodePort) | [values.yaml](https://github.com/duyanh221204/vdt-frontend-config/blob/68dc55e/values.yaml) |
 
 The backend reaches the database through the `vdt-database-svc` Service. The DB credentials, JWT settings and OTLP endpoint are passed as environment variables from `values.yaml`. Excerpt of the backend `values.yaml`:
 
@@ -146,11 +144,9 @@ backend:
     nodePort: 30000
 ```
 
-> **Note:** `database.password` and `backend.auth.secretKey` are stored in plain text in `values.yaml`. This is acceptable for a lab. A real setup would keep them in a Kubernetes Secret managed outside Git, for example with Sealed Secrets or External Secrets.
-
 > **Changed in step 6:** both values moved into a SealedSecret, and both Services became `ClusterIP` ([6.5](6-platform-upgrade.md#65-sealed-secrets), [6.8](6-platform-upgrade.md#68-cleanup)).
 
-The image version lives in one field, `image.tag`. It always holds a `vX.Y.Z` version, and from step 3 on it is updated by the CI pipeline with the release's **Git tag**, because the Git tag is used as the image tag.
+`image.tag` holds the image version `vX.Y.Z`. From step 3 on, Jenkins sets it to the release's **Git tag**.
 
 ### ArgoCD Applications
 
@@ -180,7 +176,7 @@ Frontend at http://192.168.192.136:30001. The admin account is created by the ba
 
 ![Frontend](../images/2-frontend-ui.png)
 
-The Vue app calls the API with a **relative** base URL (`VITE_BASE_API_URL=/api`), so the browser sends `/api/...` to the frontend's own origin (`:30001`). nginx then **reverse-proxies** `/api/` to `http://vdt-backend-svc:8000/api/` inside the cluster. As a result, the backend URL is never hard-coded into the bundle and there is no CORS issue.
+The Vue app calls the API at the relative path `/api`, so the browser sends `/api/...` to the frontend (`:30001`), and nginx forwards it to `http://vdt-backend-svc:8000/api/`. The backend URL is not hard-coded in the bundle, and no CORS is needed.
 
 ![API requests go through nginx](../images/2-frontend-api-proxy.png)
 
@@ -209,7 +205,7 @@ kubectl apply -f ci-cd/jenkins/jenkins-pvc.yaml
 
 [ci-cd/jenkins/jenkins.yaml](https://github.com/duyanh221204/vdt-devops/blob/initial-setup/ci-cd/jenkins/jenkins.yaml) defines:
 
-- **Deployment** `jenkins/jenkins:lts`, with `JAVA_OPTS="-Xms256m -Xmx512m"`. This caps the JVM heap at 512 MB so Jenkins cannot use up the worker's RAM.
+- **Deployment** `jenkins/jenkins:lts`, with the JVM heap capped at 512 MB (`JAVA_OPTS="-Xms256m -Xmx512m"`) so Jenkins cannot use up the worker's RAM.
 - Mounts `jenkins-pvc` on `/var/jenkins_home`, and the worker's `/var/run/docker.sock` on the same path (used in [2.5](#25-let-jenkins-build-docker-images)).
 - **Service** `NodePort` **32000**.
 
@@ -258,7 +254,7 @@ Open http://192.168.192.136:32000 and paste the password:
 
 Then:
 
-1. Choose **Install suggested plugins**. These include Git, Pipeline, GitHub, Credentials Binding and Workspace Cleanup, which the pipelines need.
+1. Choose **Install suggested plugins**. They include the Git, GitHub and Pipeline plugins the jobs need.
 2. Create the admin user.
 3. Keep the Jenkins URL.
 
@@ -278,7 +274,7 @@ The dashboard is empty until the pipeline jobs are created in [step 3](3-ci-cd-p
 
 > **Replaced in step 6:** builds run in an agent Pod with rootless BuildKit, and this CLI was deleted ([6.6](6-platform-upgrade.md#66-buildkit-on-jenkins-kubernetes-agents), [6.8](6-platform-upgrade.md#68-cleanup)).
 
-The `docker.sock` mount only gives Jenkins a channel to the worker's Docker Engine. Jenkins still needs the `docker` **CLI**. The static binary is downloaded into `/var/jenkins_home`. Because that folder is on the PVC, the binary survives restarts, and the pipelines call it through `DOCKER_PATH = '/var/jenkins_home/docker'`.
+The Jenkins image has no `docker` **CLI**. The static binary is downloaded into `/var/jenkins_home`, which is on the PVC, and the pipelines call it through `DOCKER_PATH = '/var/jenkins_home/docker'`.
 
 > Run on the **master**.
 > Script: [scripts/2-jenkins-docker-cli.sh](../scripts/2-jenkins-docker-cli.sh) (`./scripts/2-jenkins-docker-cli.sh`)
